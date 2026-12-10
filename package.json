@@ -1,0 +1,10 @@
+{
+  "name": "reliefnet-mvp",
+  "version": "1.0.0",
+  "description": "ReliefNet — Multi-Agent Emergency Response & Supply Chain Coordination Platform MVP",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test test/pipeline.test.mjs"
+  }
+}

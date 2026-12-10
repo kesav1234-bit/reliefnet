@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>ReliefNet — AI Disaster Relief &amp; Supply Coordination</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="/styles.css?v=8" />
+  </head>
+  <body>
+    <!-- CLEAN FULL-SCREEN WELCOME SCREEN -->
+    <div id="intro-overlay" class="intro-overlay" role="dialog" aria-label="Welcome to ReliefNet">
+      <div class="intro-aurora" aria-hidden="true"></div>
+      <div class="intro-radar" aria-hidden="true">
+        <div class="radar-ring ring-1"></div>
+        <div class="radar-ring ring-2"></div>
+        <div class="radar-ring ring-3"></div>
+      </div>
+
+      <div class="intro-content">
+        <div class="intro-badge">CYCLONE VAYU FLOOD DEMO • SIMULATED REAL-TIME TELEMETRY</div>
+
+        <h1 class="intro-title" aria-label="RELIEFNET">
+          <span>R</span><span>E</span><span>L</span><span>I</span><span>E</span><span>F</span><span>N</span><span>E</span><span>T</span>
+        </h1>
+
+        <p class="intro-lead">
+          When cyclones flood roads and cut off communities, ReliefNet uses <strong>6 specialized AI agents</strong> to decide
+          <strong>who needs help first</strong>, <strong>which trucks can safely cross flooded roads</strong>, and keeps
+          <strong>human commanders in final control</strong>.
+        </p>
+
+        <div class="intro-explainer-grid">
+          <div class="intro-step-card">
+            <div class="intro-step-num">1. Monitor &amp; Match</div>
+            <p>Tracks flooded roads, water depth, shelter emergencies, and warehouse stock shortages in real time.</p>
+          </div>
+          <div class="intro-step-card">
+            <div class="intro-step-num">2. Reroute Safely</div>
+            <p>If a road floods, AI automatically swaps high-clearance 4x4 trucks onto deeper roads and protects light vans.</p>
+          </div>
+          <div class="intro-step-card">
+            <div class="intro-step-num">3. Human Sign-Off</div>
+            <p>AI checks every safety rule and warns about stale radio reports, then waits for human approval to dispatch.</p>
+          </div>
+        </div>
+
+        <div class="intro-boot-strip" aria-label="Agent Team Status">
+          <div class="boot-pill" style="--d: 0.12s"><span>01</span> Situation Monitor</div>
+          <div class="boot-pill" style="--d: 0.22s"><span>02</span> Stock &amp; Needs</div>
+          <div class="boot-pill" style="--d: 0.32s"><span>03</span> Priority Triage</div>
+          <div class="boot-pill" style="--d: 0.42s"><span>04</span> Route Safety</div>
+          <div class="boot-pill" style="--d: 0.52s"><span>05</span> Coordinator</div>
+          <div class="boot-pill" style="--d: 0.62s"><span>06</span> Safety Audit</div>
+        </div>
+
+        <div class="intro-actions">
+          <button id="btn-enter-command" class="btn-intro-cta" type="button">
+            Open Live Command Center →
+          </button>
+          <span class="intro-hint">Interactive demo • Simulated Cyclone Vayu flood data (not live telemetry)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOP SIMULATION DISCLOSURE BAR -->
+    <header class="sim-banner" id="sim-banner">
+      <div class="sim-banner-left">
+        <span class="sim-pill" id="sim-data-pill">SIMULATED DEMO DATA — NOT LIVE TELEMETRY</span>
+        <span id="scenario-title" class="sim-scenario-name">Operation Cyclone Vayu — Kaveri Delta Flood Response</span>
+      </div>
+      <div class="sim-banner-right" id="safety-notice-pill">
+        AI Assists Only • Human Commander Approval Required Before Dispatch
+      </div>
+    </header>
+
+    <!-- CLEAN SINGLE-ROW TOP NAVIGATION BAR -->
+    <nav class="top-navbar" aria-label="Primary Command Navigation">
+      <div class="nav-brand-group">
+        <div class="brand-logo" aria-hidden="true">RN</div>
+        <div>
+          <div class="brand-row">
+            <span class="brand-title">ReliefNet</span>
+            <span class="clock-badge" id="clock-badge">T+04:15</span>
+            <span class="stage-badge" id="stage-badge">BASELINE PLAN</span>
+          </div>
+          <div class="weather-line" id="weather-text">Loading simulated telemetry...</div>
+        </div>
+      </div>
+
+      <div class="nav-tabs" id="nav-tabs" role="tablist">
+        <button class="nav-tab active" data-view="overview" role="tab" aria-selected="true" type="button">
+          🗺️ Overview &amp; Live Map
+        </button>
+        <button class="nav-tab" data-view="dispatch" role="tab" aria-selected="false" type="button">
+          🚚 Delivery Plan <span class="nav-pill" id="nav-dispatch-badge">4</span>
+        </button>
+        <button class="nav-tab" data-view="agents" role="tab" aria-selected="false" type="button">
+          🤖 How AI Decided <span class="nav-pill accent">6 Agents</span>
+        </button>
+        <button class="nav-tab" data-view="resources" role="tab" aria-selected="false" type="button">
+          📦 Supplies &amp; Trucks
+        </button>
+      </div>
+
+      <div class="command-actions">
+        <button id="btn-reset" class="btn btn-ghost" type="button" title="Reset Demo to Start">
+          ↺ Reset
+        </button>
+        <button id="btn-replay-intro" class="btn btn-ghost" type="button" title="Show Welcome Screen">
+          ? Guide
+        </button>
+      </div>
+    </nav>
+
+    <!-- MAIN MULTI-VIEW STAGE -->
+    <main class="app-stage">
+      <!-- ==================== VIEW 1: OVERVIEW & LIVE MAP ==================== -->
+      <section class="view-page active" id="view-overview" aria-label="Command Overview">
+        <!-- Sleek Single-Row Mission Action Bar -->
+        <div class="mission-bar">
+          <div class="mission-steps">
+            <span class="mission-pill done">1. 4 Flood Shelters Checked</span>
+            <span class="mission-arrow">→</span>
+            <span class="mission-pill" id="step-2-status">2. Simulate Hazard</span>
+            <span class="mission-arrow">→</span>
+            <span class="mission-pill" id="step-3-status">3. Commander Approval</span>
+          </div>
+          <div class="mission-actions">
+            <button id="btn-live-weather" class="btn btn-teal" type="button" title="Fetch real current weather for Kaveri Delta from Open-Meteo">
+              🌐 Live Weather (Open-Meteo)
+            </button>
+            <button id="btn-flash-flood" class="btn btn-danger" type="button">
+              ⚡ Simulate Flash Flood
+            </button>
+            <button id="btn-mudslide" class="btn btn-warning" type="button">
+              🪨 Simulate Mudslide
+            </button>
+            <button id="btn-step-approve" class="btn btn-primary" type="button">
+              ✅ Approve All Trucks
+            </button>
+            <button id="btn-export-plan" class="btn btn-ghost" type="button" title="Download Verified Dispatch Order JSON">
+              📄 Export Order
+            </button>
+          </div>
+        </div>
+
+        <!-- Visual Before/After Story Card (shown prominently after Flood Trigger) -->
+        <div class="surface-card story-diff-card hidden" id="overview-diff-banner">
+          <div class="diff-header">
+            <span class="diff-pill">⚡ AI REPLAN EXPLAINED</span>
+            <h3 id="overview-diff-title">What Changed After the Flash Flood</h3>
+            <button class="link-btn" data-jump-view="agents" type="button">See All 6 Agents' Reasoning →</button>
+          </div>
+          <div class="story-diff-visual">
+            <div class="story-diff-callout">
+              <strong>Why AI Swapped the Trucks:</strong> Road <b>C-4</b> flooded (78cm — Closed), leaving only bypass <b>L-5</b> (38cm water) to reach Riverside Medical Camp. Because our fast Medical Van (<b>VH-02</b>) can only cross <b>20cm</b> water, AI automatically swapped in our tall 4x4 Truck (<b>VH-01</b>, <b>65cm</b> limit) for Riverside and sent <b>VH-02</b> safely to Delta School via dry corridor <b>M-7</b> (12cm water).
+            </div>
+            <div id="overview-diff-list" class="diff-list"></div>
+          </div>
+        </div>
+
+        <!-- Live Alerts Strip -->
+        <div class="alert-strip" id="alert-strip">
+          <div class="alert-strip-label">LIVE ALERTS</div>
+          <div class="alert-pills" id="alert-pills"></div>
+        </div>
+
+        <!-- 4 Hero KPI Cards -->
+        <div class="kpi-grid" id="overview-kpis"></div>
+
+        <!-- 2-Column Executive Cockpit -->
+        <div class="overview-grid">
+          <!-- Left: Real-Time Connected Map + Live Fleet Tracker Ribbon -->
+          <div class="surface-card map-card">
+            <div class="card-header">
+              <div>
+                <div class="map-title-row">
+                  <h2>Real-Time Relief Map (Kaveri Delta)</h2>
+                  <span class="live-heartbeat-badge" id="live-heartbeat-badge">
+                    <span class="pulse-dot"></span> LIVE GPS SYNC
+                  </span>
+                </div>
+                <p class="card-subtitle">
+                  Connected street map &amp; clear corridor view • Click any road, shelter, or truck for details
+                </p>
+              </div>
+
+              <div class="map-mode-switch" role="group" aria-label="Map View Mode">
+                <button id="btn-map-osm" class="map-mode-btn active" type="button">🗺️ Real Street Map</button>
+                <button id="btn-map-vector" class="map-mode-btn" type="button">🧭 Clear Corridor View</button>
+              </div>
+            </div>
+
+            <!-- Live Fleet Tracker Ribbon -->
+            <div id="live-fleet-ribbon" class="live-fleet-ribbon" aria-label="Live Truck Tracker"></div>
+
+            <div class="map-legend-row">
+              <span class="legend-item"><i class="dot dot-open"></i>Passable Road</span>
+              <span class="legend-item"><i class="dot dot-caution"></i>Deep Water Caution</span>
+              <span class="legend-item"><i class="dot dot-closed"></i>Closed / Blocked</span>
+              <span class="legend-item"><i class="dot dot-truck"></i>Live Relief Truck</span>
+              <span class="legend-item"><i class="dot dot-stale"></i>Old Radio Report</span>
+            </div>
+
+            <!-- Real-World OpenStreetMap Container -->
+            <div id="osm-map-wrap" class="osm-map-wrap">
+              <div id="osm-map" class="osm-map"></div>
+            </div>
+
+            <!-- Built-in Clear Tactical SVG Vector Map -->
+            <div id="vector-map-wrap" class="map-wrapper hidden">
+              <svg id="tactical-map" viewBox="0 0 800 500" role="img" aria-label="ReliefNet Disaster Corridor Map">
+                <defs>
+                  <linearGradient id="floodRiverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="rgba(14, 165, 233, 0.14)" />
+                    <stop offset="100%" stop-color="rgba(2, 132, 199, 0.28)" />
+                  </linearGradient>
+                </defs>
+
+                <rect x="0" y="0" width="800" height="500" fill="#070e1c" rx="10" />
+                <g class="map-grid" stroke="rgba(148, 163, 184, 0.08)" stroke-width="1">
+                  <line x1="100" y1="0" x2="100" y2="500" />
+                  <line x1="200" y1="0" x2="200" y2="500" />
+                  <line x1="300" y1="0" x2="300" y2="500" />
+                  <line x1="400" y1="0" x2="400" y2="500" />
+                  <line x1="500" y1="0" x2="500" y2="500" />
+                  <line x1="600" y1="0" x2="600" y2="500" />
+                  <line x1="700" y1="0" x2="700" y2="500" />
+                  <line x1="0" y1="100" x2="800" y2="100" />
+                  <line x1="0" y1="200" x2="800" y2="200" />
+                  <line x1="0" y1="300" x2="800" y2="300" />
+                  <line x1="0" y1="400" x2="800" y2="400" />
+                </g>
+
+                <path
+                  d="M 210 0 C 295 85, 390 135, 535 170 C 640 195, 725 140, 800 90 L 800 0 Z"
+                  fill="url(#floodRiverGrad)"
+                />
+                <path
+                  d="M 355 120 Q 430 165, 540 175 T 790 120"
+                  fill="none"
+                  stroke="rgba(56, 189, 248, 0.38)"
+                  stroke-width="14"
+                  stroke-linecap="round"
+                />
+                <text x="530" y="42" fill="#7dd3fc" font-size="11" font-weight="800">
+                  KAVERI DELTA FLOOD ZONE (SIMULATED)
+                </text>
+
+                <g id="map-roads-layer"></g>
+                <g id="map-active-routes-layer"></g>
+                <g id="map-nodes-layer"></g>
+                <g id="map-vehicles-layer"></g>
+              </svg>
+            </div>
+
+            <div class="map-inspector" id="map-inspector">
+              <span class="inspector-tag">SELECTED ITEM</span>
+              <span id="inspector-text">Click any road, shelter, or truck on the map to see water depth, cargo, and live transit status.</span>
+            </div>
+          </div>
+
+          <!-- Right: Visual Shelter Priority Cards -->
+          <div class="surface-card exec-queue-card">
+            <div class="card-header exec-header-nowrap">
+              <div>
+                <h2>Who Gets Supplies First</h2>
+                <p class="card-subtitle">Priority plan (#1 to #4) with truck, route &amp; safety notes</p>
+              </div>
+              <button id="btn-overview-approve-all" class="btn btn-primary btn-nowrap" type="button">
+                ✅ Approve All
+              </button>
+            </div>
+
+            <div id="overview-queue" class="exec-queue-list"></div>
+
+            <div class="exec-footer-links">
+              <button class="btn btn-ghost" data-jump-view="dispatch" type="button">
+                See Full Supplies &amp; Safety Audit →
+              </button>
+              <button class="btn btn-ghost" data-jump-view="agents" type="button">
+                See How 6 AI Agents Decided →
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE OPERATIONS & FIELD INPUT CONSOLE -->
+        <div class="surface-card ops-console-card">
+          <div class="card-header">
+            <div>
+              <h2>🛠️ Live Field Operations Console (Interactive Input)</h2>
+              <p class="card-subtitle">
+                Enter your own road closures, flood depths, shelter SOS requests, or warehouse resupplies — all 6 AI agents replan live
+              </p>
+            </div>
+            <span class="freshness-tag fresh" id="ops-status-tag">Ready for Live Field Input</span>
+          </div>
+
+          <div class="ops-console-grid">
+            <!-- Form 1: Road & Flood Gauge Control -->
+            <form id="form-road-update" class="ops-form-card">
+              <div class="ops-form-title">🚧 Report Road / Flood Depth</div>
+              <div class="ops-inline-inputs">
+                <select id="ops-road-id" aria-label="Select Road"></select>
+                <select id="ops-road-status" aria-label="Road Status">
+                  <option value="OPEN">OPEN</option>
+                  <option value="CAUTION">CAUTION</option>
+                  <option value="CLOSED">CLOSED</option>
+                </select>
+                <input id="ops-road-depth" type="number" min="0" max="200" value="45" title="Water depth in cm" aria-label="Water depth cm" />
+                <span class="ops-unit">cm</span>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">Update Road &amp; Replan</button>
+            </form>
+
+            <!-- Form 2: Shelter SOS Request -->
+            <form id="form-shelter-update" class="ops-form-card">
+              <div class="ops-form-title">🏥 Update Shelter SOS Request</div>
+              <div class="ops-inline-inputs">
+                <select id="ops-shelter-id" aria-label="Select Shelter"></select>
+                <select id="ops-shelter-urgency" aria-label="Urgency">
+                  <option value="5">Urg 5 (Critical)</option>
+                  <option value="4">Urg 4 (High)</option>
+                  <option value="3">Urg 3 (Med)</option>
+                  <option value="2">Urg 2 (Low)</option>
+                </select>
+                <input id="ops-shelter-water" type="number" min="0" max="5000" value="1500" title="Water needed (L)" aria-label="Water liters" />
+                <span class="ops-unit">L</span>
+                <input id="ops-shelter-meds" type="number" min="0" max="300" value="40" title="Med packs needed" aria-label="Med packs" />
+                <span class="ops-unit">med</span>
+              </div>
+              <button class="btn btn-primary btn-sm" type="submit">Submit SOS &amp; Replan</button>
+            </form>
+
+            <!-- Form 3: Warehouse Resupply Intake -->
+            <div class="ops-form-card">
+              <div class="ops-form-title">📦 Log Mutual-Aid Warehouse Resupply</div>
+              <p class="ops-form-desc">Simulate a relief convoy arriving at District Logistics Hub to replenish deficits.</p>
+              <div class="ops-inline-inputs">
+                <button id="btn-restock-water" class="btn btn-ghost btn-sm" type="button">+500 L Water</button>
+                <button id="btn-restock-meds" class="btn btn-ghost btn-sm" type="button">+25 Med Packs</button>
+                <button id="btn-restock-all" class="btn btn-teal btn-sm" type="button">+500L Water &amp; +25 Meds</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: DELIVERY PLAN & SAFETY AUDIT ==================== -->
+      <section class="view-page" id="view-dispatch" aria-label="Delivery Plan and Safety Audit">
+        <div class="surface-card verification-bar" id="verification-bar">
+          <div class="verif-top">
+            <div>
+              <div class="verif-title-row">
+                <h2>Pre-Dispatch Safety Audit (Agent #6)</h2>
+                <span class="verif-badge" id="verif-status-badge">CHECKING...</span>
+              </div>
+              <p class="verif-sub" id="verif-safety-notice"></p>
+            </div>
+            <button id="btn-open-batch-modal" class="btn btn-primary" type="button">
+              ✅ Review &amp; Approve All Dispatches
+            </button>
+          </div>
+          <div class="verif-checks" id="verif-checks"></div>
+        </div>
+
+        <div class="surface-card diff-banner hidden" id="plan-diff-banner">
+          <div class="diff-header">
+            <span class="diff-pill">BEFORE → AFTER REPLAN</span>
+            <h3 id="diff-title">What Changed After Hazard Replan</h3>
+          </div>
+          <div id="diff-list" class="diff-list"></div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-header">
+            <div>
+              <h2>Detailed Shelter Delivery Manifests</h2>
+              <p class="card-subtitle">Plain-English priority scores, exact supply packs, fallback roads, and human sign-off controls</p>
+            </div>
+            <div class="queue-stats" id="queue-stats"></div>
+          </div>
+          <div id="delivery-queue" class="delivery-queue-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: HOW AI DECIDED (6 AGENTS) ==================== -->
+      <section class="view-page" id="view-agents" aria-label="AI Agent Network">
+        <div class="surface-card">
+          <div class="card-header">
+            <div>
+              <h2>How the 6 Specialized AI Agents Work Together</h2>
+              <p class="card-subtitle">Each agent has one clear job and passes verified updates to the next. Click any step to filter.</p>
+            </div>
+          </div>
+          <div id="agent-pipeline-stepper" class="pipeline-stepper"></div>
+          <div class="agent-tabs" id="agent-tabs" role="tablist">
+            <button class="tab-btn active" data-filter="ALL" type="button">Show Everything</button>
+            <button class="tab-btn" data-filter="CONFLICTS" type="button">Conflicts Resolved</button>
+            <button class="tab-btn" data-filter="SITUATION_MONITOR" type="button">1. Situation Monitor</button>
+            <button class="tab-btn" data-filter="NEEDS_INVENTORY" type="button">2. Stock &amp; Needs</button>
+            <button class="tab-btn" data-filter="TRIAGE_PRIORITISATION" type="button">3. Priority Triage</button>
+            <button class="tab-btn" data-filter="ROUTE_SAFETY" type="button">4. Route Safety</button>
+            <button class="tab-btn" data-filter="DISPATCH_COORDINATOR" type="button">5. Coordinator</button>
+            <button class="tab-btn" data-filter="VERIFICATION" type="button">6. Safety Audit</button>
+          </div>
+        </div>
+
+        <div id="conflicts-container" class="conflicts-grid"></div>
+        <div id="agent-feed-list" class="agent-feed-grid"></div>
+      </section>
+
+      <!-- ==================== VIEW 4: SUPPLIES, TRUCKS & SHELTERS ==================== -->
+      <section class="view-page" id="view-resources" aria-label="Supplies Trucks and Shelters">
+        <div class="resources-top-grid">
+          <div class="surface-card">
+            <div class="card-header">
+              <div>
+                <h2>Warehouse Inventory &amp; Shortages</h2>
+                <p class="card-subtitle">Available emergency stock vs. total shelter requests</p>
+              </div>
+              <span class="freshness-tag fresh">Warehouse 2m ago (Sim)</span>
+            </div>
+            <div id="inventory-list" class="inventory-list"></div>
+          </div>
+
+          <div class="surface-card">
+            <div class="card-header">
+              <div>
+                <h2>Relief Fleet Status &amp; Water Clearances</h2>
+                <p class="card-subtitle">Cargo capacity &amp; maximum safe flood depth per truck</p>
+              </div>
+              <span class="freshness-tag fresh">Live GPS Sync (Sim)</span>
+            </div>
+            <div id="fleet-list" class="fleet-list"></div>
+          </div>
+        </div>
+
+        <div class="surface-card">
+          <div class="card-header">
+            <div>
+              <h2>Affected Shelters &amp; Report Freshness</h2>
+              <p class="card-subtitle">Notice how old radio check-ins (47m old) are explicitly flagged so teams never guess</p>
+            </div>
+          </div>
+          <div id="shelters-list" class="shelters-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- HUMAN COMMANDER PRE-DISPATCH APPROVAL MODAL -->
+    <div id="approval-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="modal-title">Human Commander Approval Required Before Dispatch</h2>
+          <button id="btn-close-modal" class="btn-icon" type="button" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-intro">
+            AI plans are advisory only—drivers still check water depth visually on arrival. Approving here authorizes all pending trucks to depart and drive live on the map.
+          </p>
+          <div id="modal-advisories-box" class="modal-advisories-box"></div>
+          <div class="form-group">
+            <label for="modal-operator-name">Authorizing Officer Name &amp; Role</label>
+            <input id="modal-operator-name" type="text" value="Commander K. Rao (District EOC)" />
+          </div>
+          <div class="form-group">
+            <label for="modal-notes">Instructions for Drivers / Field Scouts</label>
+            <input
+              id="modal-notes"
+              type="text"
+              value="Confirm Highland S-103 via VHF radio before arrival; visually check water depth at L-5."
+            />
+          </div>
+          <label class="ack-checkbox">
+            <input id="modal-ack-checkbox" type="checkbox" checked />
+            <span>
+              I have reviewed the stale telemetry (47m VHF), caution road confidence ratings, and supply shortage allocations.
+            </span>
+          </label>
+          <div id="modal-error" class="modal-error hidden"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-modal-cancel" class="btn btn-ghost" type="button">Cancel</button>
+          <button id="btn-modal-confirm" class="btn btn-primary" type="button">Approve &amp; Dispatch All Trucks</button>
+        </div>
+      </div>
+    </div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      crossorigin=""
+    ></script>
+    <script type="module" src="/app.js?v=8"></script>
+  </body>
+</html>
