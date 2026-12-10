@@ -1,35 +1,40 @@
-<<<<<<< HEAD
-# ReliefNet — Multi-Agent Disaster Relief Coordination (Hackathon MVP)
+# ReliefNet — Multi-Agent Disaster Relief Coordination
 
-ReliefNet coordinates emergency supply deliveries after a disaster using six specialised agents:
-Situation Monitor, Needs & Inventory, Triage, Route Safety, Dispatch Coordinator, and Verification.
-A human commander must approve every dispatch.
+ReliefNet coordinates emergency supply deliveries using six specialised agents: Situation Monitor, Needs & Inventory, Triage, Route Safety, Dispatch Coordinator, and Verification. A human commander must approve every dispatch.
 
-> **All shelter, road, vehicle and flood data is SIMULATED (Cyclone Vayu demo scenario).**
-> The optional "Live Weather" button fetches real weather from Open-Meteo; everything else stays simulated.
-> AI route suggestions are advisory only and do not guarantee road safety.
+> All shelter, road, vehicle, and flood data is simulated for the Cyclone Vayu demo scenario. The optional Live Weather action fetches current conditions from Open-Meteo. Route suggestions are advisory and do not guarantee road safety.
 
-## Run
+## Run locally
 
-Requires Node.js 18+. No dependencies to install.
+Requires Node.js 18+. No package installation is needed.
 
 ```bash
-npm start      # http://localhost:3000 (falls back to the next free port)
-npm test       # runs the agent pipeline tests
+npm start
 ```
 
-## Structure
+Open the local URL printed by the server (normally `http://localhost:3000`).
 
-- `src/data/scenario.mjs` – simulated scenario data and hazard events
-- `src/agents/pipeline.mjs` – the six agents
-- `src/server.mjs` – HTTP API (`/api/state`, `/api/replan`, `/api/approve`, `/api/inventory`, `/api/tick`, `/api/reset`)
-- `public/` – dashboard (map, delivery queue, agent feed, operations console)
-- `test/` – pipeline tests
+## Deploy on Vercel
+
+The dashboard is served from `public/`. Vercel API Functions in `api/command.mjs` handle the existing `/api/*` calls through the rewrite in `vercel.json`.
+
+1. Import `kesav1234-bit/reliefnet` in Vercel.
+2. Use the repository root as the project root. Leave the framework preset as **Other**, and leave build and output directory fields blank.
+3. Deploy the project. Vercel will also create preview and production deployments for GitHub pushes when the repository is connected.
+
+The API keeps scenario state in memory for the demo. Serverless instances can restart or run separately, so state is not durable or shared like a production database.
+
+## Project structure
+
+- `src/data/scenario.mjs` — simulated scenario data and hazard events
+- `src/agents/pipeline.mjs` — the six agents
+- `src/server.mjs` — local HTTP server and shared state logic
+- `api/command.mjs` — Vercel serverless API adapter
+- `public/` — dashboard assets
+- `test/` — agent pipeline tests
 
 ## Demo flow
 
-1. Review the baseline plan. 2. Click **Simulate Flash Flood** and watch the agents replan.
-3. Approve the dispatches (human gate) and watch the trucks move.
-=======
-# reliefnet
->>>>>>> 3fa376b2ea98c7f26c0152ec5c73441764b1d48f
+1. Review the baseline plan.
+2. Click **Simulate Flash Flood** and watch the agents replan.
+3. Review and approve dispatches, then watch the simulated vehicles move.
