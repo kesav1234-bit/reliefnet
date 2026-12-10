@@ -14,107 +14,148 @@ export function calculateCargoWeightKg(cargo) {
   return round1(total);
 }
 
-/**
- * Enumerates all feasible simple paths from startNode to endNode
- * for a given vehicle, respecting closures and maxWaterDepthCm.
- * Also captures geometrically valid paths that were rejected by safety constraints.
- */
-function evaluatePathsForVehicle(startNode, endNode, roads, nodes, vehicle) {
-  const adj = new Map();
-  for (const nodeId of Object.keys(nodes)) {
-    adj.set(nodeId, []);
-  }
+/** Build the undirected road graph once per replanning run. */
+function buildRoadGraph(roads, nodes) {
+  const graph = new Map(Object.keys(nodes).map((nodeId) => [nodeId, []]));
   for (const road of roads) {
-    adj.get(road.from)?.push({ road, nextNode: road.to });
-    adj.get(road.to)?.push({ road, nextNode: road.from });
+    graph.get(road.from)?.push({ road, nextNode: road.to });
+    graph.get(road.to)?.push({ road, nextNode: road.from });
   }
+  graph.roadsById = new Map(roads.map((road) => [road.id, road]));
+  return graph;
+}
 
-  const feasiblePaths = [];
-  const rejectedPaths = [];
+function routeEtaForRoad(road, vehicle) {
+  const cautionFactor = road.status === "CAUTION" ? 1.25 : 1;
+  const waterDrag = road.floodDepthCm >= 25 ? 1.15 : 1;
+  return (road.distanceKm / vehicle.speedKmh) * 60 * cautionFactor * waterDrag;
+}
 
-  function dfs(currentNode, visited, edgeList, nodeList) {
-    if (currentNode === endNode) {
-      const reasons = [];
-      let totalDistanceKm = 0;
-      let totalEtaMin = 0;
-      let maxFloodCm = 0;
-      let minConfidence = 1;
-      let maxFreshnessAge = 0;
-      let cautionSegments = 0;
-      let staleSegments = 0;
+function compareRoutes(a, b) {
+  return a.etaMinutes - b.etaMinutes || b.minConfidence - a.minConfidence;
+}
 
-      for (const edge of edgeList) {
-        totalDistanceKm += edge.distanceKm;
-        maxFloodCm = Math.max(maxFloodCm, edge.floodDepthCm);
-        minConfidence = Math.min(minConfidence, edge.confidence);
-        maxFreshnessAge = Math.max(maxFreshnessAge, edge.freshnessMinutes);
-        if (edge.isStale || edge.freshnessMinutes > 30) staleSegments += 1;
+/** Dijkstra search with optional road/node exclusions for the fallback route. */
+function shortestPath(
+  graph,
+  startNode,
+  endNode,
+  vehicle,
+  { unsafeAllowed = false, excludedRoads = new Set(), excludedNodes = new Set() } = {}
+) {
+  if (!graph.has(startNode) || !graph.has(endNode) || excludedNodes.has(startNode) || excludedNodes.has(endNode)) return null;
 
-        if (edge.status === "CLOSED") {
-          reasons.push(`${edge.name} (${edge.id}) is CLOSED (${edge.hazardNote})`);
-        } else if (edge.floodDepthCm > vehicle.maxWaterDepthCm) {
-          reasons.push(
-            `${edge.name} (${edge.id}) flood ${edge.floodDepthCm}cm exceeds ${vehicle.id} limit (${vehicle.maxWaterDepthCm}cm)`
-          );
-        }
+  const best = new Map([[startNode, { eta: 0, confidence: 1, previousNode: null, road: null }]]);
+  const settled = new Set();
 
-        if (edge.status === "CAUTION") cautionSegments += 1;
-        const cautionFactor = edge.status === "CAUTION" ? 1.25 : 1.0;
-        const waterDrag = edge.floodDepthCm >= 25 ? 1.15 : 1.0;
-        totalEtaMin += (edge.distanceKm / vehicle.speedKmh) * 60 * cautionFactor * waterDrag;
+  while (true) {
+    let currentNode = null;
+    let current = null;
+    for (const [nodeId, label] of best) {
+      if (settled.has(nodeId)) continue;
+      if (!current || label.eta < current.eta || (label.eta === current.eta && label.confidence > current.confidence)) {
+        currentNode = nodeId;
+        current = label;
       }
-
-      const pathSummary = {
-        nodeIds: [...nodeList],
-        edgeIds: edgeList.map((e) => e.id),
-        roadNames: edgeList.map((e) => e.name),
-        routeLabel: edgeList.map((e) => e.name).join(" → "),
-        distanceKm: round1(totalDistanceKm),
-        etaMinutes: Math.round(totalEtaMin),
-        maxFloodCm,
-        minConfidence: Number(minConfidence.toFixed(2)),
-        maxFreshnessAge,
-        cautionSegments,
-        staleSegments
-      };
-
-      if (reasons.length === 0) {
-        feasiblePaths.push(pathSummary);
-      } else {
-        rejectedPaths.push({ ...pathSummary, rejectionReasons: reasons });
-      }
-      return;
     }
+    if (currentNode === null) return null;
+    if (currentNode === endNode) break;
+    settled.add(currentNode);
 
-    for (const neighbor of adj.get(currentNode) || []) {
-      if (!visited.has(neighbor.nextNode)) {
-        visited.add(neighbor.nextNode);
-        edgeList.push(neighbor.road);
-        nodeList.push(neighbor.nextNode);
-        dfs(neighbor.nextNode, visited, edgeList, nodeList);
-        nodeList.pop();
-        edgeList.pop();
-        visited.delete(neighbor.nextNode);
+    for (const { road, nextNode } of graph.get(currentNode) || []) {
+      if (settled.has(nextNode) || excludedNodes.has(nextNode) || excludedRoads.has(road.id)) continue;
+      if (!unsafeAllowed && (road.status === "CLOSED" || road.floodDepthCm > vehicle.maxWaterDepthCm)) continue;
+
+      const eta = current.eta + routeEtaForRoad(road, vehicle);
+      const confidence = Math.min(current.confidence, road.confidence);
+      const previous = best.get(nextNode);
+      if (!previous || eta < previous.eta || (eta === previous.eta && confidence > previous.confidence)) {
+        best.set(nextNode, { eta, confidence, previousNode: currentNode, road });
       }
     }
   }
 
-  const visited = new Set([startNode]);
-  dfs(startNode, visited, [], [startNode]);
+  const edgeList = [];
+  const nodeList = [endNode];
+  for (let nodeId = endNode; nodeId !== startNode;) {
+    const step = best.get(nodeId);
+    if (!step?.road || !step.previousNode) return null;
+    edgeList.push(step.road);
+    nodeId = step.previousNode;
+    nodeList.push(nodeId);
+  }
+  edgeList.reverse();
+  nodeList.reverse();
 
-  feasiblePaths.sort((a, b) => {
-    if (a.etaMinutes !== b.etaMinutes) return a.etaMinutes - b.etaMinutes;
-    return b.minConfidence - a.minConfidence;
-  });
-
-  rejectedPaths.sort((a, b) => a.distanceKm - b.distanceKm);
+  let distanceKm = 0;
+  let maxFloodCm = 0;
+  let minConfidence = 1;
+  let maxFreshnessAge = 0;
+  let cautionSegments = 0;
+  let staleSegments = 0;
+  for (const road of edgeList) {
+    distanceKm += road.distanceKm;
+    maxFloodCm = Math.max(maxFloodCm, road.floodDepthCm);
+    minConfidence = Math.min(minConfidence, road.confidence);
+    maxFreshnessAge = Math.max(maxFreshnessAge, road.freshnessMinutes);
+    if (road.isStale || road.freshnessMinutes > 30) staleSegments += 1;
+    if (road.status === "CAUTION") cautionSegments += 1;
+  }
 
   return {
-    feasible: feasiblePaths.length > 0,
-    primary: feasiblePaths[0] || null,
-    alternative: feasiblePaths[1] || null,
-    allFeasible: feasiblePaths,
-    rejected: rejectedPaths
+    nodeIds: nodeList,
+    edgeIds: edgeList.map((road) => road.id),
+    roadNames: edgeList.map((road) => road.name),
+    routeLabel: edgeList.map((road) => road.name).join(" → "),
+    distanceKm: round1(distanceKm),
+    etaMinutes: Math.round(edgeList.reduce((total, road) => total + routeEtaForRoad(road, vehicle), 0)),
+    maxFloodCm,
+    minConfidence: Number(minConfidence.toFixed(2)),
+    maxFreshnessAge,
+    cautionSegments,
+    staleSegments
+  };
+}
+
+/** Return the fastest safe route, one distinct fallback, and one unsafe diagnostic if needed. */
+function evaluatePathsForVehicle(startNode, endNode, graph, vehicle) {
+  const primary = shortestPath(graph, startNode, endNode, vehicle);
+  const alternatives = new Map();
+
+  if (primary) {
+    // Any distinct route must omit at least one primary edge; these bounded searches
+    // find the best fallback without enumerating every simple path in the network.
+    for (const roadId of primary.edgeIds) {
+      const candidate = shortestPath(graph, startNode, endNode, vehicle, { excludedRoads: new Set([roadId]) });
+      if (candidate && candidate.edgeIds.join("|") !== primary.edgeIds.join("|")) {
+        alternatives.set(candidate.edgeIds.join("|"), candidate);
+      }
+    }
+  }
+  const alternative = [...alternatives.values()].sort(compareRoutes)[0] || null;
+  const rejected = [];
+
+  if (!primary) {
+    const unsafeRoute = shortestPath(graph, startNode, endNode, vehicle, { unsafeAllowed: true });
+    if (unsafeRoute) {
+      const rejectionReasons = unsafeRoute.edgeIds.flatMap((roadId) => {
+        const road = graph.roadsById.get(roadId);
+        if (road.status === "CLOSED") return [`${road.name} (${road.id}) is CLOSED (${road.hazardNote})`];
+        if (road.floodDepthCm > vehicle.maxWaterDepthCm) {
+          return [`${road.name} (${road.id}) flood ${road.floodDepthCm}cm exceeds ${vehicle.id} limit (${vehicle.maxWaterDepthCm}cm)`];
+        }
+        return [];
+      });
+      if (rejectionReasons.length) rejected.push({ ...unsafeRoute, rejectionReasons });
+    }
+  }
+
+  return {
+    feasible: Boolean(primary),
+    primary,
+    alternative,
+    rankedFeasibleRoutes: [primary, alternative].filter(Boolean),
+    rejected
   };
 }
 
@@ -390,19 +431,14 @@ function runTriageAndPrioritisation(scenarioState) {
 function runRouteSafety(scenarioState, triageQueue) {
   const matrix = {};
   const warnings = [];
+  const roadGraph = buildRoadGraph(scenarioState.roads, scenarioState.nodes);
   const safetyDisclaimer =
     "Advisory Only: AI cannot guarantee road safety during active flooding. Surface depth & bank erosion may shift faster than sensor polling; driver visual verification is mandatory.";
 
   for (const shelter of triageQueue) {
     matrix[shelter.shelterId] = {};
     for (const vehicle of scenarioState.vehicles) {
-      const evaluation = evaluatePathsForVehicle(
-        "N_DEPOT",
-        shelter.nodeId,
-        scenarioState.roads,
-        scenarioState.nodes,
-        vehicle
-      );
+      const evaluation = evaluatePathsForVehicle("N_DEPOT", shelter.nodeId, roadGraph, vehicle);
       matrix[shelter.shelterId][vehicle.id] = evaluation;
 
       if (!evaluation.feasible) {
@@ -418,13 +454,7 @@ function runRouteSafety(scenarioState, triageQueue) {
   // Precompute inter-shelter connector route S-103 -> S-104 for multi-stop truck routing
   const highlandToEastport = {};
   for (const vehicle of scenarioState.vehicles) {
-    highlandToEastport[vehicle.id] = evaluatePathsForVehicle(
-      "N_HIGHLAND",
-      "N_EASTPORT",
-      scenarioState.roads,
-      scenarioState.nodes,
-      vehicle
-    );
+    highlandToEastport[vehicle.id] = evaluatePathsForVehicle("N_HIGHLAND", "N_EASTPORT", roadGraph, vehicle);
   }
 
   const output = {
