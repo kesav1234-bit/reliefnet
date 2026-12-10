@@ -575,12 +575,23 @@ function renderLeafletMap() {
   if (!L) return;
 
   if (!leafletMap) {
-    leafletMap = L.map("osm-map", { zoomControl: true }).setView([10.795, 79.77], 11);
+    leafletMap = L.map("osm-map", { zoomControl: true, minZoom: 8, maxZoom: 16 }).setView([10.795, 79.77], 10);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "&copy; OpenStreetMap contributors • ReliefNet Simulated Overlay",
-      maxZoom: 18
+      maxZoom: 16,
+      keepBuffer: 4,
+      updateWhenIdle: false
     }).addTo(leafletMap);
     leafletLayerGroup = L.layerGroup().addTo(leafletMap);
+
+    // Re-measure & re-fit whenever the container size changes (intro closes, tab switches, resize)
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => {
+        if (!leafletMap) return;
+        leafletMap.invalidateSize();
+        fitMapToNodesIfReady();
+      }).observe(document.getElementById("osm-map"));
+    }
   }
 
   leafletLayerGroup.clearLayers();
@@ -745,11 +756,19 @@ function renderLeafletMap() {
     leafletRefRegistry.vehicles.set(truck.vehicleId, marker);
   }
 
-  if (!hasFitOsmBounds) {
-    const latLngs = Object.values(nodes).map((n) => [n.lat, n.lng]);
-    leafletMap.fitBounds(latLngs, { padding: [36, 36] });
-    hasFitOsmBounds = true;
-  }
+  fitMapToNodesIfReady();
+}
+
+function fitMapToNodesIfReady(force = false) {
+  if (!leafletMap || !appState) return;
+  const el = document.getElementById("osm-map");
+  // Only fit once the container is actually visible and has a real size
+  if (!el || el.clientWidth < 50 || el.clientHeight < 50) return;
+  if (hasFitOsmBounds && !force) return;
+  leafletMap.invalidateSize();
+  const latLngs = Object.values(appState.nodes).map((n) => [n.lat, n.lng]);
+  leafletMap.fitBounds(latLngs, { padding: [40, 40], maxZoom: 11, animate: false });
+  hasFitOsmBounds = true;
 }
 
 function renderVectorMap() {

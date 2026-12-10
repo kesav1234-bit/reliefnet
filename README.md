@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ReliefNet — Multi-Agent Disaster Relief Coordination (Hackathon MVP)
 
 ReliefNet coordinates emergency supply deliveries after a disaster using six specialised agents:
@@ -29,3 +30,6 @@ npm test       # runs the agent pipeline tests
 
 1. Review the baseline plan. 2. Click **Simulate Flash Flood** and watch the agents replan.
 3. Approve the dispatches (human gate) and watch the trucks move.
+=======
+# reliefnet
+>>>>>>> 3fa376b2ea98c7f26c0152ec5c73441764b1d48f
